@@ -1,6 +1,8 @@
 # Velnaru — Phase 0
 
-**Product:** A Windows-only desktop download manager and standalone local music player in one app. Develop in `C:\dev\velnaru` with Git from the first commit, and publish the source to `loxianthepeak/velnaru` on GitHub as a public repo from that commit. Do not publish an M0 installer. The first installer is a public M1 preview, eligible only after the user approves M1 and tests the packaged installer. No v1.0 tag until all v1 milestones are tested and approved.
+**Product:** A Windows-only desktop download manager and standalone local music player in one app. Develop in `C:\dev\velnaru` with Git from the first commit, and publish the source to `Frontloxian/velnaru` on GitHub as a public repo from that commit. Do not publish an M0 installer. The first installer is a public M1 preview, eligible only after the user approves M1 and tests the packaged installer. No v1.0 tag until all v1 milestones are tested and approved.
+
+The Tauri identifier and AppData namespace remain `com.loxianthepeak.velnaru`, separate from the GitHub owner and from Trayload.
 
 ## Scope and decisions
 
@@ -28,7 +30,7 @@
 
 **Later:** Equalizer, ReplayGain, gapless playback, smart playlists, detachable mini-player, tag editing, browser extensions, private GitHub repos, and GitHub Actions artifacts.
 
-## M0 brief
+## M0 brief (accepted)
 
 Check Git, Node.js and the Windows Tauri/Rust prerequisites. Prepare the minimal Svelte/TypeScript and Rust app shell, `.gitignore`, and README/ROADMAP/CHANGELOG/PRIVACY/license. Establish the first commit and public remote under the user's chosen GitHub owner. Deliver a ZIP overlay and pasteable PowerShell steps. No download or music engine, installer, or release tag in M0.
 

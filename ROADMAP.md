@@ -4,8 +4,8 @@ One milestone at a time. A milestone closes after its Windows acceptance test. N
 
 | Milestone | Acceptance gate |
 | --- | --- |
-| M0 · App shell | Run from source on Windows; switch views; verify the theme persists; push the first commit to a public GitHub repo. |
-| M1 · Direct transfers | Choose a destination, download HTTP(S), pause/resume where safe, retry, and restore the queue. Test clean install and uninstall before the first public preview installer. |
+| M0 · App shell (accepted) | Run from source on Windows; switch views; verify the theme persists; push the first commit to a public GitHub repo. |
+| M1 · Direct transfers (accepted) | Direct transfers and the local installer were user-tested. Public binary distribution still requires a signing decision and review of notices and corresponding source. |
 | M2 · GitHub and Archive | Pick GitHub release assets and tag source ZIPs. Queue selected files from Internet Archive with select-all and clear-all controls. |
 | M3 · Speed tuning | Verify bounded parallel transfers, file integrity, rate controls, and single-connection fallback. |
 | M4 · Torrents | Open a magnet or .torrent, select files, restore after restart, and review upload/seeding behavior. |

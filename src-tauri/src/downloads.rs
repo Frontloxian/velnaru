@@ -1,0 +1,551 @@
+use crate::direct;
+use reqwest::{header, Response, StatusCode, Url};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::{self, OpenOptions},
+    io::{self, ErrorKind},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, MutexGuard},
+    time::{Duration, Instant},
+};
+use tauri::{AppHandle, State};
+use tauri_plugin_dialog::DialogExt;
+use tokio::io::{AsyncSeekExt, AsyncWriteExt};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Status {
+    Queued,
+    Downloading,
+    Pausing,
+    Paused,
+    Failed,
+    Complete,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Validator {
+    etag: String,
+    resource: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Job {
+    id: Uuid,
+    url: String,
+    destination: PathBuf,
+    status: Status,
+    bytes: u64,
+    total: Option<u64>,
+    validator: Option<Validator>,
+    message: Option<String>,
+    #[serde(skip)]
+    speed: u64,
+}
+
+impl Job {
+    fn part(&self) -> PathBuf {
+        self.destination
+            .with_file_name(format!(".velnaru-{}.part", self.id))
+    }
+}
+
+#[derive(Serialize)]
+pub struct Row {
+    id: Uuid,
+    name: String,
+    destination: String,
+    status: Status,
+    bytes: u64,
+    total: Option<u64>,
+    speed: u64,
+    message: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct Snapshot {
+    jobs: Vec<Row>,
+    storage_error: Option<String>,
+}
+
+struct Queue {
+    jobs: Vec<Job>,
+    active: Option<(Uuid, CancellationToken)>,
+    storage_error: Option<String>,
+}
+
+struct Inner {
+    queue: Mutex<Queue>,
+    file: PathBuf,
+    http: reqwest::Client,
+}
+
+#[derive(Clone)]
+pub struct Downloads(Arc<Inner>);
+
+impl Downloads {
+    pub fn new(dir: PathBuf) -> Result<Self, Box<dyn std::error::Error>> {
+        fs::create_dir_all(&dir)?;
+        let file = dir.join("downloads-v1.json");
+        let mut jobs: Vec<Job> = match fs::read(&file) {
+            Ok(bytes) => serde_json::from_slice(&bytes)?,
+            Err(e) if e.kind() == ErrorKind::NotFound => Vec::new(),
+            Err(e) => return Err(e.into()),
+        };
+        for job in &mut jobs {
+            if matches!(
+                job.status,
+                Status::Downloading | Status::Pausing | Status::Queued
+            ) {
+                job.status = Status::Paused;
+                job.message = Some("Restored after restart. Resume when ready.".into());
+            }
+            if matches!(job.status, Status::Paused | Status::Failed) {
+                job.bytes = part_length(&job.part()).unwrap_or(0);
+            }
+        }
+        Ok(Self(Arc::new(Inner {
+            queue: Mutex::new(Queue {
+                jobs,
+                active: None,
+                storage_error: None,
+            }),
+            file,
+            http: direct::client()?,
+        })))
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Queue> {
+        self.0.queue.lock().expect("download queue lock poisoned")
+    }
+
+    fn persist(&self, queue: &mut Queue) -> Result<(), String> {
+        let result = (|| -> io::Result<()> {
+            let dir = self.0.file.parent().expect("queue has a parent directory");
+            let mut temp = tempfile::NamedTempFile::new_in(dir)?;
+            serde_json::to_writer(temp.as_file_mut(), &queue.jobs)?;
+            temp.as_file().sync_all()?;
+            temp.persist(&self.0.file).map_err(|e| e.error)?;
+            Ok(())
+        })();
+        let result = result.map_err(|e| format!("Could not save the download queue: {e}"));
+        queue.storage_error = result.as_ref().err().cloned();
+        result
+    }
+
+    fn pump(&self) {
+        let (job, token) = {
+            let mut queue = self.lock();
+            if queue.active.is_some() || queue.storage_error.is_some() {
+                return;
+            }
+            let Some(index) = queue.jobs.iter().position(|j| j.status == Status::Queued) else {
+                return;
+            };
+            queue.jobs[index].status = Status::Downloading;
+            queue.jobs[index].message = None;
+            if self.persist(&mut queue).is_err() {
+                queue.jobs[index].status = Status::Paused;
+                return;
+            }
+            let token = CancellationToken::new();
+            let job = queue.jobs[index].clone();
+            queue.active = Some((job.id, token.clone()));
+            (job, token)
+        };
+        let service = self.clone();
+        tauri::async_runtime::spawn(async move {
+            let result = service.transfer(&job, &token).await;
+            {
+                let mut queue = service.lock();
+                let item = find(&mut queue, job.id).expect("active row exists");
+                item.speed = 0;
+                (item.status, item.message) = match result {
+                    Ok(true) => (Status::Complete, None),
+                    Ok(false) => (Status::Paused, None),
+                    Err(message) => (Status::Failed, Some(message)),
+                };
+                if item.status != Status::Complete {
+                    item.bytes = part_length(&job.part()).unwrap_or(0);
+                }
+                queue.active = None;
+                let _ = service.persist(&mut queue);
+            }
+            service.pump();
+        });
+    }
+
+    async fn transfer(&self, job: &Job, token: &CancellationToken) -> Result<bool, String> {
+        reject_existing(&job.destination)?;
+        let part = job.part();
+        let offset = part_length(&part).map_err(fs_error)?;
+        let mut resumed = None;
+        let mut full_response = None;
+        if let Some(validator) = job.validator.as_ref().filter(|_| offset > 0) {
+            let request = self
+                .0
+                .http
+                .get(&job.url)
+                .header(header::ACCEPT_ENCODING, "identity")
+                .header(header::RANGE, format!("bytes={offset}-"))
+                .header(header::IF_RANGE, &validator.etag);
+            let Some(response) = send(request, token).await? else {
+                return Ok(false);
+            };
+            if let Some(total) =
+                direct::resume_total(&response, offset, &validator.etag, &validator.resource)
+                    .filter(|total| job.total.is_none_or(|known| known == *total))
+            {
+                resumed = Some((response, total));
+            } else if response.status() == StatusCode::OK {
+                full_response = Some(response);
+            } else if response.status() != StatusCode::RANGE_NOT_SATISFIABLE {
+                ensure_success(&response)?;
+            }
+        }
+        let (mut response, start, total) = if let Some((response, total)) = resumed {
+            (response, offset, Some(total))
+        } else {
+            let response = if let Some(response) = full_response {
+                response
+            } else {
+                let request = self
+                    .0
+                    .http
+                    .get(&job.url)
+                    .header(header::ACCEPT_ENCODING, "identity");
+                let Some(response) = send(request, token).await? else {
+                    return Ok(false);
+                };
+                response
+            };
+            ensure_success(&response)?;
+            if response.status() != StatusCode::OK || !direct::identity(&response) {
+                return Err("The server did not return a complete, unencoded file.".into());
+            }
+            let total = response.content_length();
+            (response, 0, total)
+        };
+        if token.is_cancelled() {
+            return Ok(false);
+        }
+        let mut file = open_part(&part, offset, start).map_err(fs_error)?;
+        if start > 0 {
+            file.seek(io::SeekFrom::Start(start))
+                .await
+                .map_err(fs_error)?;
+        } else {
+            // Sync truncation before persisting the new representation's validator.
+            file.sync_all().await.map_err(fs_error)?;
+        }
+        {
+            let mut queue = self.lock();
+            let item = find(&mut queue, job.id)?;
+            item.bytes = start;
+            item.total = total;
+            item.validator = direct::etag(&response).map(|etag| Validator {
+                etag,
+                resource: response.url().to_string(),
+            });
+            item.message = (start == 0 && offset > 0)
+                .then(|| "The server could not safely resume; restarted from zero.".into());
+            self.persist(&mut queue)?;
+        }
+
+        let mut bytes = start;
+        let mut sample = (Instant::now(), start);
+        let stream_result = loop {
+            let chunk = tokio::select! {
+                biased;
+                _ = token.cancelled() => break Ok(false),
+                chunk = response.chunk() => chunk,
+            };
+            let chunk = match chunk {
+                Ok(Some(chunk)) => chunk,
+                Ok(None) => break Ok(true),
+                Err(_) => {
+                    break Err("Transfer interrupted. Retry to continue where supported.".to_owned())
+                }
+            };
+            let next = bytes + chunk.len() as u64;
+            if total.is_some_and(|total| next > total) {
+                break Err("The server sent more bytes than expected.".into());
+            }
+            if let Err(error) = file.write_all(&chunk).await {
+                break Err(fs_error(error));
+            }
+            bytes = next;
+            let elapsed = sample.0.elapsed();
+            if elapsed >= Duration::from_millis(400) {
+                let mut queue = self.lock();
+                let item = find(&mut queue, job.id)?;
+                item.speed = ((bytes - sample.1) as f64 / elapsed.as_secs_f64()) as u64;
+                item.bytes = bytes;
+                sample = (Instant::now(), bytes);
+            }
+        };
+        file.flush().await.map_err(fs_error)?;
+        file.sync_all().await.map_err(fs_error)?;
+        drop(file);
+        if !stream_result? || token.is_cancelled() {
+            return Ok(false);
+        }
+        if total.is_some_and(|total| bytes != total) {
+            return Err("The server sent fewer bytes than expected.".into());
+        }
+        mark_internet_zone(&part).map_err(fs_error)?;
+        direct::finish(&part, &job.destination).map_err(fs_error)?;
+        let mut queue = self.lock();
+        let item = find(&mut queue, job.id)?;
+        item.bytes = bytes;
+        item.total = Some(bytes);
+        Ok(true)
+    }
+}
+
+fn part_length(path: &Path) -> io::Result<u64> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if ordinary_file(&meta) => Ok(meta.len()),
+        Ok(_) => Err(io::Error::other("Unexpected partial-file type")),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(0),
+        Err(e) => Err(e),
+    }
+}
+
+fn ordinary_file(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {
+            return false;
+        } // Reparse point.
+    }
+    meta.is_file()
+}
+
+fn open_part(path: &Path, offset: u64, start: u64) -> io::Result<tokio::fs::File> {
+    let mut options = OpenOptions::new();
+    options.write(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.share_mode(0).custom_flags(0x00200000); // Open reparse point itself, not its target.
+    }
+    let file = match options.open(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound && offset == 0 => {
+            options.create_new(true).open(path)?
+        }
+        result => result?,
+    };
+    let meta = file.metadata()?;
+    if !ordinary_file(&meta) || meta.len() != offset {
+        return Err(io::Error::other("Partial file changed unexpectedly"));
+    }
+    if start == 0 {
+        file.set_len(0)?;
+    }
+    Ok(tokio::fs::File::from_std(file))
+}
+
+fn mark_internet_zone(part: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        let mut stream = part.as_os_str().to_os_string();
+        stream.push(":Zone.Identifier");
+        match fs::write(PathBuf::from(stream), b"[ZoneTransfer]\r\nZoneId=3\r\n") {
+            // Some filesystems (e.g. FAT/exFAT) do not support alternate data streams.
+            Err(e) if matches!(e.raw_os_error(), Some(1 | 50 | 87 | 123)) => Ok(()),
+            result => result,
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = part;
+        Ok(())
+    }
+}
+
+fn fs_error(e: io::Error) -> String {
+    format!("File operation failed: {e}")
+}
+
+fn reject_existing(path: &Path) -> Result<(), String> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => {
+            Err("A file already exists at this destination. Velnaru will not overwrite it.".into())
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(fs_error(e)),
+    }
+}
+
+async fn send(
+    request: reqwest::RequestBuilder,
+    token: &CancellationToken,
+) -> Result<Option<Response>, String> {
+    tokio::select! {
+        biased;
+        _ = token.cancelled() => Ok(None),
+        result = request.send() => result.map(Some).map_err(|e| {
+            if e.is_timeout() { "The server timed out." } else { "Could not connect or follow the server redirect." }.into()
+        }),
+    }
+}
+
+fn ensure_success(response: &Response) -> Result<(), String> {
+    if response.status().is_success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "Server returned HTTP {}.",
+            response.status().as_u16()
+        ))
+    }
+}
+
+fn find(queue: &mut Queue, id: Uuid) -> Result<&mut Job, String> {
+    queue
+        .jobs
+        .iter_mut()
+        .find(|j| j.id == id)
+        .ok_or_else(|| "Download not found.".into())
+}
+
+#[tauri::command]
+pub fn download_snapshot(service: State<'_, Downloads>) -> Snapshot {
+    let queue = service.lock();
+    Snapshot {
+        jobs: queue
+            .jobs
+            .iter()
+            .map(|j| Row {
+                id: j.id,
+                name: j
+                    .destination
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+                destination: j
+                    .destination
+                    .display()
+                    .to_string()
+                    .trim_start_matches(r"\\?\")
+                    .to_owned(),
+                status: j.status,
+                bytes: j.bytes,
+                total: j.total,
+                speed: j.speed,
+                message: j.message.clone(),
+            })
+            .collect(),
+        storage_error: queue.storage_error.clone(),
+    }
+}
+
+#[tauri::command]
+pub async fn add_download(
+    app: AppHandle,
+    service: State<'_, Downloads>,
+    url: String,
+) -> Result<bool, String> {
+    if url.len() > 8192 {
+        return Err("The link is too long.".into());
+    }
+    let mut url = Url::parse(url.trim()).map_err(|_| "Enter a direct HTTP or HTTPS link.")?;
+    if !direct::allowed(&url) {
+        return Err("Use an HTTP or HTTPS link without embedded credentials.".into());
+    }
+    url.set_fragment(None);
+    let name = direct::suggested_name(&url);
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Save download as")
+        .set_file_name(name)
+        .save_file(move |path| {
+            let _ = tx.send(path);
+        });
+    let Some(selection) = rx.await.map_err(|_| "Could not open the save dialog.")? else {
+        return Ok(false);
+    };
+    let path = selection
+        .into_path()
+        .map_err(|_| "Choose a filesystem path.")?;
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .filter(|s| direct::safe_name(s))
+        .ok_or("Choose a valid Windows filename.")?;
+    let parent = path
+        .parent()
+        .ok_or("Choose a destination folder.")?
+        .canonicalize()
+        .map_err(fs_error)?;
+    let destination = parent.join(name);
+    reject_existing(&destination)?;
+    {
+        let mut queue = service.lock();
+        let display = destination.to_string_lossy();
+        if queue.jobs.iter().any(|j| {
+            j.status != Status::Complete
+                && j.destination
+                    .to_string_lossy()
+                    .eq_ignore_ascii_case(&display)
+        }) {
+            return Err("A download already uses that destination.".into());
+        }
+        queue.jobs.push(Job {
+            id: Uuid::new_v4(),
+            url: url.into(),
+            destination,
+            status: Status::Queued,
+            bytes: 0,
+            total: None,
+            validator: None,
+            message: None,
+            speed: 0,
+        });
+        if let Err(e) = service.persist(&mut queue) {
+            queue.jobs.pop();
+            return Err(e);
+        }
+    }
+    service.pump();
+    Ok(true)
+}
+
+#[tauri::command]
+pub fn change_download(
+    service: State<'_, Downloads>,
+    id: Uuid,
+    action: &str,
+) -> Result<(), String> {
+    {
+        let mut queue = service.lock();
+        let item = find(&mut queue, id)?;
+        let previous = item.clone();
+        match (action, item.status) {
+            ("pause", Status::Queued) => item.status = Status::Paused,
+            ("pause", Status::Downloading) => item.status = Status::Pausing,
+            ("resume", Status::Paused | Status::Failed) => {
+                item.status = Status::Queued;
+                item.message = None;
+            }
+            _ => return Err("That action is not available for this download.".into()),
+        }
+        if let Err(e) = service.persist(&mut queue) {
+            *find(&mut queue, id)? = previous;
+            return Err(e);
+        }
+        if action == "pause" {
+            if let Some((_, token)) = queue.active.as_ref().filter(|(active, _)| *active == id) {
+                token.cancel();
+            }
+        }
+    }
+    service.pump();
+    Ok(())
+}

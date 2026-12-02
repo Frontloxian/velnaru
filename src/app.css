@@ -17,6 +17,7 @@ button { font: inherit; }
   --border: #37324e;
   --accent: #c6a8ff;
   --selected: #382959;
+  --error: #ffb4bd;
   min-height: 100vh;
   display: grid;
   grid-template-columns: 204px minmax(0, 1fr);
@@ -34,6 +35,7 @@ button { font: inherit; }
   --border: #ddd4ef;
   --accent: #59329b;
   --selected: #e7d9ff;
+  --error: #9a2436;
 }
 
 aside {

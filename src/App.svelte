@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Downloads from "./Downloads.svelte";
   type View = "downloads" | "music";
   type Theme = "dark" | "light";
   const themeKey = "velnaru.theme";
@@ -29,19 +30,18 @@
 
   <main>
     <header>
-      <p class="eyebrow">M0 · Source preview</p>
+      <p class="eyebrow">M1 · Source preview</p>
       <h1>{view === "downloads" ? "Downloads" : "Music"}</h1>
       <p>{view === "downloads" ? "Manage your transfers in one place." : "A home for the music you already own."}</p>
     </header>
-    <section class="empty" aria-labelledby="empty-title">
-      <img src="/velnaru.svg" width="72" height="72" alt="" />
-      {#if view === "downloads"}
-        <h2 id="empty-title">No downloads yet</h2>
-        <p>Direct links and the download queue arrive in M1.</p>
-      {:else}
+    {#if view === "downloads"}
+      <Downloads />
+    {:else}
+      <section class="empty" aria-labelledby="empty-title">
+        <img src="/velnaru.svg" width="72" height="72" alt="" />
         <h2 id="empty-title">Your library starts here</h2>
         <p>Folder import and playback arrive in later milestones.</p>
-      {/if}
-    </section>
+      </section>
+    {/if}
   </main>
 </div>
