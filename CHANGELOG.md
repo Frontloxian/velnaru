@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1 — Roadmap update
+
+- Documented planned Windows notifications for successfully finished downloads (M3).
+- Documented planned reusable sets of torrent sources and Internet Archive item links (after M4).
+- No behavior changes or new installer; the tested preview binary is 0.2.0.
+
 ## 0.2.0 — M1 preview
 
 - Queue direct HTTP(S) downloads using a native Save As dialog. Track progress, speed and ETA when known; pause, resume and retry.

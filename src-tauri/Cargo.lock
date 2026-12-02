@@ -4253,7 +4253,7 @@ dependencies = [
 
 [[package]]
 name = "velnaru"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "percent-encoding",
  "reqwest 0.12.28",
