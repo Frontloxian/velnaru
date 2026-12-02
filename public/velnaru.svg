@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
+  <title id="title">Velnaru</title>
+  <desc id="desc">A blue-to-violet V, a small play triangle, and a download tray on a deep indigo rounded square.</desc>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="12" x2="0" y2="244" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#363564"/>
+      <stop offset="1" stop-color="#23203F"/>
+    </linearGradient>
+    <linearGradient id="chevron" x1="54" y1="67" x2="195" y2="129" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#62ABF7"/>
+      <stop offset=".28" stop-color="#7894F8"/>
+      <stop offset=".54" stop-color="#9D79F5"/>
+      <stop offset="1" stop-color="#BB82F8"/>
+    </linearGradient>
+  </defs>
+  <rect x="12" y="12" width="232" height="232" rx="55" fill="url(#tile)"/>
+  <path d="M53 67h30l45 74 45-74h30l-69 112a7 7 0 0 1-12 0z" fill="url(#chevron)"/>
+  <path d="M121 74a3 3 0 0 1 4.6-2.5l20 12.5a3 3 0 0 1 0 5l-20 12.5a3 3 0 0 1-4.6-2.5z" fill="#C7B5FC"/>
+  <path d="M96 196h64" fill="none" stroke="#A885F0" stroke-width="7" stroke-linecap="round"/>
+</svg>

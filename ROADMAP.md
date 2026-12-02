@@ -1,0 +1,16 @@
+# Roadmap
+
+One milestone at a time. A milestone closes after its Windows acceptance test. No installer in M0 and no stable tag until all v1 milestones pass.
+
+| Milestone | Acceptance gate |
+| --- | --- |
+| M0 · App shell | Run from source on Windows; switch views; verify the theme persists; push the first commit to a public GitHub repo. |
+| M1 · Direct transfers | Choose a destination, download HTTP(S), pause/resume where safe, retry, and restore the queue. Test clean install and uninstall before the first public preview installer. |
+| M2 · GitHub and Archive | Pick GitHub release assets and tag source ZIPs. Queue selected files from Internet Archive with select-all and clear-all controls. |
+| M3 · Speed tuning | Verify bounded parallel transfers, file integrity, rate controls, and single-connection fallback. |
+| M4 · Torrents | Open a magnet or .torrent, select files, restore after restart, and review upload/seeding behavior. |
+| M5 · Music library | Import local folders and browse/search tracks. Removing items from the index must not delete files. |
+| M6 · Music playback | Test editable playlists, playback and media controls, and keep listening while in Downloads. |
+| M7 · Stable 1.0 | Verify full regression, fresh install, update and uninstall before tagging and announcing. |
+
+**Later:** Equalizer, ReplayGain, gapless playback, smart playlists, detachable mini-player, tag editing, browser extensions, private GitHub repos and Actions artifacts.
