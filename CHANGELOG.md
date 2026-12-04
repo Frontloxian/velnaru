@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — 0.3.0 (M2 preview)
+## 0.3.0 — M2 preview
 
 - Browse public GitHub releases, download release assets, and choose source ZIPs from releases or plain tags.
 - Browse public Internet Archive files with filename search, Select all, Unselect all, and a selected count and known size.

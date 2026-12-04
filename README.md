@@ -12,7 +12,7 @@ npm.cmd run check
 npm.cmd run tauri dev
 ```
 
-Vite binds only to `127.0.0.1:1420` during development. Close the window to stop the app; use Ctrl+C in the terminal if the dev command is still running. The source repo is public. The M2 preview still needs Windows acceptance before publication.
+Vite binds only to `127.0.0.1:1420` during development. Close the window to stop the app; use Ctrl+C in the terminal if the dev command is still running. The source repo is public. The M2 source build passed Windows acceptance. See [RELEASING.md](RELEASING.md) for CI packaging and publication.
 
 See [ROADMAP.md](ROADMAP.md) and [PRIVACY.md](PRIVACY.md). Project code is licensed under [GPL-3.0](LICENSE). See [ASSETS.md](ASSETS.md) for the icon source and credits.
 
