@@ -6,7 +6,7 @@ One milestone at a time. A milestone closes after its Windows acceptance test. N
 | --- | --- |
 | M0 · App shell (accepted) | Run from source on Windows; switch views; verify the theme persists; push the first commit to a public GitHub repo. |
 | M1 · Direct transfers (accepted) | Direct transfers and the local installer were user-tested. Public binary distribution still requires a signing decision and review of notices and corresponding source. |
-| M2 · GitHub and Archive | Pick GitHub release assets and tag source ZIPs. Queue selected files from Internet Archive with select-all and clear-all controls. |
+| M2 · GitHub and Archive (awaiting Windows acceptance) | Pick GitHub release assets and tag source ZIPs. Queue selected files from Internet Archive with select-all and clear-all controls. |
 | M3 · Speed tuning and completion notifications | Verify bounded parallel transfers, file integrity, rate controls, and single-connection fallback. Show one Windows notification per successfully finished download, including when the app is minimized. Failed and paused downloads must not trigger it. Provide a setting to turn notifications off. |
 | M4 · Torrents | Open a magnet or .torrent, select files, restore after restart, and review upload/seeding behavior. |
 | After M4 · Saved download sets | Create named sets containing torrent sources (magnets or imported `.torrent` files), Internet Archive item links, or both. Reopen a set to review its entries and queue one or all of them on demand. Verify that sets and their entries survive completed downloads and app restarts, and that opening a set never starts a transfer. |

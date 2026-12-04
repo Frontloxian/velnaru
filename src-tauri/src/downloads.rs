@@ -117,6 +117,57 @@ impl Downloads {
         })))
     }
 
+    pub fn client(&self) -> &reqwest::Client {
+        &self.0.http
+    }
+
+    fn enqueue(&self, files: Vec<(Url, PathBuf)>) -> Result<(), String> {
+        {
+            let mut queue = self.lock();
+            let key = |path: &Path| path.to_string_lossy().to_lowercase();
+            let mut reserved: std::collections::HashSet<_> = queue
+                .jobs
+                .iter()
+                .filter(|j| j.status != Status::Complete)
+                .map(|j| key(&j.destination))
+                .collect();
+            for (_, destination) in &files {
+                reject_existing(destination).map_err(|e| {
+                    format!(
+                        "{}: {e}",
+                        destination
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                    )
+                })?;
+                if !reserved.insert(key(destination)) {
+                    return Err(format!("Two downloads would use the same destination: {}. Choose another folder or select fewer files.", destination.file_name().unwrap_or_default().to_string_lossy()));
+                }
+            }
+            let old_len = queue.jobs.len();
+            queue
+                .jobs
+                .extend(files.into_iter().map(|(url, destination)| Job {
+                    id: Uuid::new_v4(),
+                    url: url.into(),
+                    destination,
+                    status: Status::Queued,
+                    bytes: 0,
+                    total: None,
+                    validator: None,
+                    message: None,
+                    speed: 0,
+                }));
+            if let Err(e) = self.persist(&mut queue) {
+                queue.jobs.truncate(old_len);
+                return Err(e);
+            }
+        }
+        self.pump();
+        Ok(())
+    }
+
     fn lock(&self) -> MutexGuard<'_, Queue> {
         self.0.queue.lock().expect("download queue lock poisoned")
     }
@@ -485,36 +536,67 @@ pub async fn add_download(
         .canonicalize()
         .map_err(fs_error)?;
     let destination = parent.join(name);
-    reject_existing(&destination)?;
-    {
-        let mut queue = service.lock();
-        let display = destination.to_string_lossy();
-        if queue.jobs.iter().any(|j| {
-            j.status != Status::Complete
-                && j.destination
-                    .to_string_lossy()
-                    .eq_ignore_ascii_case(&display)
-        }) {
-            return Err("A download already uses that destination.".into());
-        }
-        queue.jobs.push(Job {
-            id: Uuid::new_v4(),
-            url: url.into(),
-            destination,
-            status: Status::Queued,
-            bytes: 0,
-            total: None,
-            validator: None,
-            message: None,
-            speed: 0,
-        });
-        if let Err(e) = service.persist(&mut queue) {
-            queue.jobs.pop();
-            return Err(e);
-        }
-    }
-    service.pump();
+    service.enqueue(vec![(url, destination)])?;
     Ok(true)
+}
+
+#[derive(Deserialize)]
+pub struct BatchFile {
+    url: String,
+    name: String,
+}
+
+#[tauri::command]
+pub async fn add_source_files(
+    app: AppHandle,
+    service: State<'_, Downloads>,
+    files: Vec<BatchFile>,
+) -> Result<usize, String> {
+    if files.is_empty() || files.len() > crate::sources::MAX_FILES {
+        return Err("Select between 1 and 5,000 files.".into());
+    }
+    let valid: Vec<_> = files
+        .into_iter()
+        .map(|file| {
+            let url = Url::parse(&file.url).map_err(|_| "Invalid file link.")?;
+            if file.url.len() > 8192
+                || !direct::allowed(&url)
+                || url.scheme() != "https"
+                || url.port().is_some()
+                || !matches!(
+                    url.host_str(),
+                    Some("github.com" | "api.github.com" | "archive.org")
+                )
+                || !direct::safe_name(&file.name)
+            {
+                return Err("One of the selected files cannot be queued.");
+            }
+            Ok((url, file.name))
+        })
+        .collect::<Result<_, _>>()?;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Choose a download folder")
+        .pick_folder(move |path| {
+            let _ = tx.send(path);
+        });
+    let Some(selection) = rx.await.map_err(|_| "Could not open the folder dialog.")? else {
+        return Ok(0);
+    };
+    let folder = selection
+        .into_path()
+        .map_err(|_| "Choose a filesystem folder.")?
+        .canonicalize()
+        .map_err(fs_error)?;
+    let count = valid.len();
+    service.enqueue(
+        valid
+            .into_iter()
+            .map(|(url, name)| (url, folder.join(name)))
+            .collect(),
+    )?;
+    Ok(count)
 }
 
 #[tauri::command]
@@ -548,4 +630,34 @@ pub fn change_download(
     }
     service.pump();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn batch_conflicts_leave_queue_and_files_unchanged() {
+        let sandbox = tempfile::tempdir().unwrap();
+        let dir = sandbox.path();
+        let service = Downloads::new(dir.join("appdata")).unwrap();
+        let fake_url = Url::parse("https://example.com/file").unwrap();
+        let existing = dir.join("existing.bin");
+        fs::write(&existing, b"original").unwrap();
+        let result = service.enqueue(vec![
+            (fake_url.clone(), dir.join("fresh.bin")),
+            (fake_url.clone(), existing.clone()),
+        ]);
+        assert!(result.is_err());
+        assert_eq!(fs::read(existing).unwrap(), b"original");
+        assert!(!dir.join("fresh.bin").exists());
+        assert!(service.lock().jobs.is_empty());
+        assert!(!service.0.file.exists());
+        let result = service.enqueue(vec![
+            (fake_url.clone(), dir.join("same.bin")),
+            (fake_url, dir.join("SAME.bin")),
+        ]);
+        assert!(result.is_err());
+        assert!(service.lock().jobs.is_empty());
+    }
 }

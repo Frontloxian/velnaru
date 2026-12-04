@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — 0.3.0 (M2 preview)
+
+- Browse public GitHub releases, download release assets, and choose source ZIPs from releases or plain tags.
+- Browse public Internet Archive files with filename search, Select all, Unselect all, and a selected count and known size.
+- Queue selected files into a chosen folder using the existing download queue. Direct file links still open Save As.
+
 ## 0.2.1 — Roadmap update
 
 - Documented planned Windows notifications for successfully finished downloads (M3).

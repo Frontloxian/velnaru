@@ -2,6 +2,7 @@
 
 mod direct;
 mod downloads;
+mod sources;
 
 use tauri::Manager;
 
@@ -21,6 +22,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             downloads::download_snapshot,
             downloads::add_download,
+            downloads::add_source_files,
+            sources::browse_source,
             downloads::change_download,
         ])
         .run(tauri::generate_context!())

@@ -11,7 +11,7 @@ pub fn allowed(url: &Url) -> bool {
 pub fn client() -> reqwest::Result<reqwest::Client> {
     use std::time::Duration;
     reqwest::Client::builder()
-        .user_agent("Velnaru/0.2.0")
+        .user_agent(concat!("Velnaru/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(15))
         .read_timeout(Duration::from_secs(30))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {

@@ -30,7 +30,7 @@
 
   <main>
     <header>
-      <p class="eyebrow">M1 · Source preview</p>
+      <p class="eyebrow">M2 · Source preview</p>
       <h1>{view === "downloads" ? "Downloads" : "Music"}</h1>
       <p>{view === "downloads" ? "Manage your transfers in one place." : "A home for the music you already own."}</p>
     </header>

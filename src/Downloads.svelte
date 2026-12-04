@@ -1,6 +1,8 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
+  import SourcePicker from "./SourcePicker.svelte";
+  import { formatSize as size } from "./formatSize";
 
   type Status = "queued" | "downloading" | "pausing" | "paused" | "failed" | "complete";
   type Job = {
@@ -12,8 +14,6 @@
     queued: "Queued", downloading: "Downloading", pausing: "Pausing…",
     paused: "Paused", failed: "Failed", complete: "Complete",
   };
-  let url = $state("");
-  let adding = $state(false);
   let busy = $state<string | null>(null);
   let error = $state("");
   let connectionError = $state("");
@@ -47,21 +47,6 @@
     return () => { stopped = true; clearTimeout(timer); };
   });
 
-  async function add(event: SubmitEvent) {
-    event.preventDefault();
-    if (adding || !url.trim()) return;
-    adding = true;
-    error = "";
-    try {
-      if (await invoke<boolean>("add_download", { url })) url = "";
-      await refresh();
-    } catch (e) {
-      error = message(e);
-    } finally {
-      adding = false;
-    }
-  }
-
   async function change(job: Job, action: "pause" | "resume") {
     if (busy) return;
     busy = job.id;
@@ -76,13 +61,6 @@
     }
   }
 
-  function size(bytes: number) {
-    const units = ["B", "KiB", "MiB", "GiB", "TiB"];
-    let index = 0;
-    while (bytes >= 1024 && index < units.length - 1) { bytes /= 1024; index++; }
-    return `${index ? bytes.toFixed(1) : bytes} ${units[index]}`;
-  }
-
   function eta(job: Job) {
     if (job.total === null || !job.speed || job.bytes >= job.total) return "";
     const seconds = Math.ceil((job.total - job.bytes) / job.speed);
@@ -92,14 +70,7 @@
   }
 </script>
 
-<form onsubmit={add}>
-  <label for="download-link">Direct download link</label>
-  <div class="input-row">
-    <input id="download-link" bind:value={url} placeholder="https://example.com/file.zip" maxlength="8192" spellcheck="false" autocomplete="off" disabled={adding} />
-    <button type="submit" disabled={!url.trim() || adding || !snapshot}>{adding ? "Choosing…" : "Save as…"}</button>
-  </div>
-  <p>Paste an HTTP or HTTPS file link. Choose a folder and filename before downloading.</p>
-</form>
+<SourcePicker ready={snapshot !== null} {refresh} />
 
 {#if error || connectionError || snapshot?.storage_error}
   <p class="error" role="alert">{error || connectionError || snapshot?.storage_error}</p>
@@ -138,14 +109,9 @@
 </section>
 
 <style>
-  form { margin: 26px 0 24px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); padding: 16px; }
-  label { display: block; font-weight: 650; margin-bottom: 8px; }
-  .input-row { display: flex; gap: 8px; }
-  input { min-width: 0; flex: 1; color: var(--text); background: var(--background); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font: inherit; }
-  input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   button { flex-shrink: 0; border-color: var(--border); background: var(--selected); }
   button:disabled { opacity: .58; cursor: default; }
-  form p, .destination, .metrics, .detail-message { font-size: .86rem; }
+  .destination, .metrics, .detail-message { font-size: .86rem; }
   ul { margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; }
   li { display: flex; align-items: center; gap: 12px; padding: 12px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; }
   .details { flex: 1; min-width: 0; }
