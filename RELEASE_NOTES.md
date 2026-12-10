@@ -1,7 +1,7 @@
-# Velnaru 0.3.0 — GitHub and Internet Archive
+# Velnaru 0.4.0 — Download speed and notifications
 
-- **GitHub:** Paste a public repository link to choose a release and its files, or switch to Tags to download a source ZIP without a published release.
-- **Internet Archive:** Paste a public item link, search its file list, and select individual files or all selectable files. The picker shows the selected count and known size before you choose a destination.
-- Both sources use the existing download queue. Direct file links still open Save As. An existing file is never overwritten.
+- Large compatible HTTP(S) downloads can use up to three parallel byte-range requests. Velnaru verifies each range against the original file and falls back to one stream when needed.
+- **Downloads → Download settings** lets you turn parallel transfers off, set a speed cap, and enable or disable Windows completion notifications. The settings are remembered between launches.
+- A notification is requested only after a download finishes successfully. Windows can suppress banners depending on your device settings.
 
-This is a Windows preview. No sign-in is supported; the GitHub public API can rate-limit requests. Internet Archive entries are saved by filename in the selected folder. If a filename would collide, choose another folder or select the conflicting entries separately. Torrents, music playback, and an automatic updater are not included.
+This unsigned Windows preview still runs one queue item at a time. A speed cap uses one stream. Torrents, saved sets, music playback and an automatic updater are not included yet.

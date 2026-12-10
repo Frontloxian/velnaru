@@ -2,6 +2,7 @@
 
 mod direct;
 mod downloads;
+mod parallel;
 mod sources;
 
 use tauri::Manager;
@@ -15,12 +16,17 @@ fn main() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
-            app.manage(downloads::Downloads::new(app.path().app_local_data_dir()?)?);
+            app.manage(downloads::Downloads::new(
+                app.path().app_local_data_dir()?,
+                Some(app.handle().clone()),
+            )?);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             downloads::download_snapshot,
+            downloads::save_download_preferences,
             downloads::add_download,
             downloads::add_source_files,
             sources::browse_source,

@@ -13,6 +13,10 @@ Velnaru has no account, telemetry, crash reporting, or update service. The music
 
 Clicking **Continue** on a public GitHub repository or Internet Archive item asks the official service for metadata before any files are queued. For GitHub, Velnaru sends the repository and selected release/page to `api.github.com`; source and asset downloads may redirect to `codeload.github.com` and other GitHub download hosts. For Internet Archive it sends the public item identifier to `archive.org`; downloads can redirect to Archive storage hosts. Requests do not use account credentials or cookies. The metadata list and selection are not stored in the queue; confirmed jobs retain their individual download URLs and destinations as described above.
 
+## M3 download settings
+
+The speed cap, parallel transfer setting and notification setting are stored in `download-preferences-v1.json` alongside queue data. An eligible transfer may make up to three concurrent range requests to the download server. Completion notifications are local Windows notifications; they display the saved filename, not the source URL or full path. Windows controls whether those notifications appear on the lock screen or in Notification Center.
+
 ## Future milestones
 
 Use official service APIs, respect access controls and limits, and disclose new network contacts before release. Music metadata stays local. Before adding torrents, document tracker and peer connections, IP visibility, and uploads during downloads and seeding. Only include redistributable sample content and do not commit personal paths, credentials, or sensitive links.

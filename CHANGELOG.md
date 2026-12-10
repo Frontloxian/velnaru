@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — 0.4.0 (M3 preview)
+
+- Use up to three parallel byte-range requests for eligible downloads, validating each response and falling back to one stream if needed.
+- Add saved download settings: parallel transfers, an optional single-stream speed cap, and Windows completion notifications.
+
 ## 0.3.0 — M2 preview
 
 - Browse public GitHub releases, download release assets, and choose source ZIPs from releases or plain tags.

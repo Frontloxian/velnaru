@@ -1,4 +1,4 @@
-use crate::direct;
+use crate::{direct, parallel};
 use reqwest::{header, Response, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -10,6 +10,7 @@ use std::{
 };
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_notification::NotificationExt;
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -68,11 +69,31 @@ pub struct Row {
 pub struct Snapshot {
     jobs: Vec<Row>,
     storage_error: Option<String>,
+    preferences: Preferences,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Preferences {
+    parallel: bool,
+    limit_kib: u32,
+    notifications: bool,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            parallel: true,
+            limit_kib: 0,
+            notifications: true,
+        }
+    }
 }
 
 struct Queue {
     jobs: Vec<Job>,
     active: Option<(Uuid, CancellationToken)>,
+    preferences: Preferences,
     storage_error: Option<String>,
 }
 
@@ -80,15 +101,21 @@ struct Inner {
     queue: Mutex<Queue>,
     file: PathBuf,
     http: reqwest::Client,
+    app: Option<AppHandle>,
 }
 
 #[derive(Clone)]
 pub struct Downloads(Arc<Inner>);
 
 impl Downloads {
-    pub fn new(dir: PathBuf) -> Result<Self, Box<dyn std::error::Error>> {
+    pub fn new(dir: PathBuf, app: Option<AppHandle>) -> Result<Self, Box<dyn std::error::Error>> {
         fs::create_dir_all(&dir)?;
         let file = dir.join("downloads-v1.json");
+        let preferences = match fs::read(dir.join("download-preferences-v1.json")) {
+            Ok(bytes) => serde_json::from_slice::<Preferences>(&bytes).unwrap_or_default(),
+            Err(_) => Preferences::default(),
+        };
+
         let mut jobs: Vec<Job> = match fs::read(&file) {
             Ok(bytes) => serde_json::from_slice(&bytes)?,
             Err(e) if e.kind() == ErrorKind::NotFound => Vec::new(),
@@ -110,10 +137,12 @@ impl Downloads {
             queue: Mutex::new(Queue {
                 jobs,
                 active: None,
+                preferences,
                 storage_error: None,
             }),
             file,
             http: direct::client()?,
+            app,
         })))
     }
 
@@ -173,21 +202,14 @@ impl Downloads {
     }
 
     fn persist(&self, queue: &mut Queue) -> Result<(), String> {
-        let result = (|| -> io::Result<()> {
-            let dir = self.0.file.parent().expect("queue has a parent directory");
-            let mut temp = tempfile::NamedTempFile::new_in(dir)?;
-            serde_json::to_writer(temp.as_file_mut(), &queue.jobs)?;
-            temp.as_file().sync_all()?;
-            temp.persist(&self.0.file).map_err(|e| e.error)?;
-            Ok(())
-        })();
-        let result = result.map_err(|e| format!("Could not save the download queue: {e}"));
+        let result = save_json(&self.0.file, &queue.jobs)
+            .map_err(|e| format!("Could not save the download queue: {e}"));
         queue.storage_error = result.as_ref().err().cloned();
         result
     }
 
     fn pump(&self) {
-        let (job, token) = {
+        let (job, token, preferences) = {
             let mut queue = self.lock();
             if queue.active.is_some() || queue.storage_error.is_some() {
                 return;
@@ -204,12 +226,13 @@ impl Downloads {
             let token = CancellationToken::new();
             let job = queue.jobs[index].clone();
             queue.active = Some((job.id, token.clone()));
-            (job, token)
+            (job, token, queue.preferences)
         };
         let service = self.clone();
         tauri::async_runtime::spawn(async move {
-            let result = service.transfer(&job, &token).await;
-            {
+            let result = service.transfer(&job, &token, preferences).await;
+            let notify = matches!(&result, Ok(true));
+            let notify = {
                 let mut queue = service.lock();
                 let item = find(&mut queue, job.id).expect("active row exists");
                 item.speed = 0;
@@ -222,13 +245,54 @@ impl Downloads {
                     item.bytes = part_length(&job.part()).unwrap_or(0);
                 }
                 queue.active = None;
-                let _ = service.persist(&mut queue);
+                let saved = service.persist(&mut queue).is_ok();
+                queue.preferences.notifications && saved && notify
+            };
+            if notify {
+                if let Some(app) = &service.0.app {
+                    let name = job
+                        .destination
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy();
+                    let _ = app
+                        .notification()
+                        .builder()
+                        .title("Download complete")
+                        .body(name.as_ref())
+                        .show();
+                }
             }
             service.pump();
         });
     }
 
-    async fn transfer(&self, job: &Job, token: &CancellationToken) -> Result<bool, String> {
+    async fn transfer(
+        &self,
+        job: &Job,
+        token: &CancellationToken,
+        mut preferences: Preferences,
+    ) -> Result<bool, String> {
+        if let Some(done) = self.transfer_attempt(job, token, preferences).await? {
+            return Ok(done);
+        }
+        let retry = {
+            let mut queue = self.lock();
+            find(&mut queue, job.id)?.clone()
+        };
+        preferences.parallel = false;
+        self.transfer_attempt(&retry, token, preferences)
+            .await?
+            .ok_or_else(|| "Single-connection fallback did not complete.".into())
+    }
+
+    // None asks the caller to retry via a single stream from the verified prefix.
+    async fn transfer_attempt(
+        &self,
+        job: &Job,
+        token: &CancellationToken,
+        preferences: Preferences,
+    ) -> Result<Option<bool>, String> {
         reject_existing(&job.destination)?;
         let part = job.part();
         let offset = part_length(&part).map_err(fs_error)?;
@@ -243,7 +307,7 @@ impl Downloads {
                 .header(header::RANGE, format!("bytes={offset}-"))
                 .header(header::IF_RANGE, &validator.etag);
             let Some(response) = send(request, token).await? else {
-                return Ok(false);
+                return Ok(Some(false));
             };
             if let Some(total) =
                 direct::resume_total(&response, offset, &validator.etag, &validator.resource)
@@ -268,7 +332,7 @@ impl Downloads {
                     .get(&job.url)
                     .header(header::ACCEPT_ENCODING, "identity");
                 let Some(response) = send(request, token).await? else {
-                    return Ok(false);
+                    return Ok(Some(false));
                 };
                 response
             };
@@ -280,7 +344,7 @@ impl Downloads {
             (response, 0, total)
         };
         if token.is_cancelled() {
-            return Ok(false);
+            return Ok(Some(false));
         }
         let mut file = open_part(&part, offset, start).map_err(fs_error)?;
         if start > 0 {
@@ -305,6 +369,49 @@ impl Downloads {
             self.persist(&mut queue)?;
         }
 
+        if preferences.parallel && preferences.limit_kib == 0 && start == 0 {
+            if let (Some(total), Some(etag)) = (
+                total.filter(|n| *n >= parallel::MIN_SIZE),
+                direct::etag(&response),
+            ) {
+                if response
+                    .headers()
+                    .get(header::ACCEPT_RANGES)
+                    .is_some_and(|value| value.as_bytes().eq_ignore_ascii_case(b"bytes"))
+                {
+                    let resource = response.url().to_string();
+                    drop(response);
+                    let source = parallel::Source {
+                        client: &self.0.http,
+                        resource: &resource,
+                        etag: &etag,
+                        total,
+                    };
+                    let mut bytes = 0;
+                    let mut sample = (Instant::now(), 0);
+                    while bytes < total {
+                        let Some(batch) = source.batch(bytes, token).await else {
+                            file.sync_all().await.map_err(fs_error)?;
+                            return if token.is_cancelled() {
+                                Ok(Some(false))
+                            } else {
+                                Ok(None)
+                            };
+                        };
+                        for part in batch {
+                            file.write_all(&part).await.map_err(fs_error)?;
+                            bytes += part.len() as u64;
+                        }
+                        self.report(job.id, bytes, &mut sample)?;
+                    }
+                    file.sync_all().await.map_err(fs_error)?;
+                    drop(file);
+                    return self.finish(job, token, bytes).map(Some);
+                }
+            }
+        }
+
+        let pace_start = tokio::time::Instant::now();
         let mut bytes = start;
         let mut sample = (Instant::now(), start);
         let stream_result = loop {
@@ -324,28 +431,51 @@ impl Downloads {
             if total.is_some_and(|total| next > total) {
                 break Err("The server sent more bytes than expected.".into());
             }
+            if preferences.limit_kib > 0 {
+                let delay = Duration::from_secs_f64(
+                    (next - start) as f64 / (u64::from(preferences.limit_kib) * 1024) as f64,
+                );
+                tokio::select! {
+                    biased;
+                    _ = token.cancelled() => break Ok(false),
+                    _ = tokio::time::sleep_until(pace_start + delay) => {},
+                }
+            }
             if let Err(error) = file.write_all(&chunk).await {
                 break Err(fs_error(error));
             }
             bytes = next;
-            let elapsed = sample.0.elapsed();
-            if elapsed >= Duration::from_millis(400) {
-                let mut queue = self.lock();
-                let item = find(&mut queue, job.id)?;
-                item.speed = ((bytes - sample.1) as f64 / elapsed.as_secs_f64()) as u64;
-                item.bytes = bytes;
-                sample = (Instant::now(), bytes);
-            }
+            self.report(job.id, bytes, &mut sample)?;
         };
         file.flush().await.map_err(fs_error)?;
         file.sync_all().await.map_err(fs_error)?;
         drop(file);
         if !stream_result? || token.is_cancelled() {
-            return Ok(false);
+            return Ok(Some(false));
         }
         if total.is_some_and(|total| bytes != total) {
             return Err("The server sent fewer bytes than expected.".into());
         }
+        self.finish(job, token, bytes).map(Some)
+    }
+
+    fn report(&self, id: Uuid, bytes: u64, sample: &mut (Instant, u64)) -> Result<(), String> {
+        let elapsed = sample.0.elapsed();
+        if elapsed >= Duration::from_millis(400) {
+            let mut queue = self.lock();
+            let item = find(&mut queue, id)?;
+            item.speed = ((bytes - sample.1) as f64 / elapsed.as_secs_f64()) as u64;
+            item.bytes = bytes;
+            *sample = (Instant::now(), bytes);
+        }
+        Ok(())
+    }
+
+    fn finish(&self, job: &Job, token: &CancellationToken, bytes: u64) -> Result<bool, String> {
+        if token.is_cancelled() {
+            return Ok(false);
+        }
+        let part = job.part();
         mark_internet_zone(&part).map_err(fs_error)?;
         direct::finish(&part, &job.destination).map_err(fs_error)?;
         let mut queue = self.lock();
@@ -354,6 +484,36 @@ impl Downloads {
         item.total = Some(bytes);
         Ok(true)
     }
+}
+
+fn save_json(path: &Path, value: &impl Serialize) -> io::Result<()> {
+    let dir = path.parent().expect("AppData file has a parent directory");
+    let mut temp = tempfile::NamedTempFile::new_in(dir)?;
+    serde_json::to_writer(temp.as_file_mut(), value)?;
+    temp.as_file().sync_all()?;
+    temp.persist(path).map_err(|e| e.error)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn save_download_preferences(
+    service: State<'_, Downloads>,
+    preferences: Preferences,
+) -> Result<(), String> {
+    if preferences.limit_kib > 1_048_576 {
+        return Err("Enter a speed limit from 0 to 1,048,576 KiB/s.".into());
+    }
+    let mut queue = service.lock();
+    save_json(
+        &service
+            .0
+            .file
+            .with_file_name("download-preferences-v1.json"),
+        &preferences,
+    )
+    .map_err(|e| format!("Could not save download settings: {e}"))?;
+    queue.preferences = preferences;
+    Ok(())
 }
 
 fn part_length(path: &Path) -> io::Result<u64> {
@@ -493,6 +653,7 @@ pub fn download_snapshot(service: State<'_, Downloads>) -> Snapshot {
             })
             .collect(),
         storage_error: queue.storage_error.clone(),
+        preferences: queue.preferences,
     }
 }
 
@@ -636,11 +797,92 @@ pub fn change_download(
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn parallel_and_fallback_preserve_the_file() {
+        use std::io::{BufRead, BufReader, Read};
+        use std::process::{Child, Command, Stdio};
+
+        struct Fixture(Child);
+        impl Drop for Fixture {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/m3-fixture.mjs");
+        let mut fixture = Fixture(
+            Command::new("node")
+                .arg(script)
+                .arg("0")
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let mut logs = BufReader::new(fixture.0.stdout.take().unwrap());
+        let mut address = String::new();
+        logs.read_line(&mut address).unwrap();
+        let base = address
+            .trim()
+            .strip_prefix("M3 fixture: ")
+            .unwrap()
+            .trim_end_matches("/parallel.bin");
+        let sandbox = tempfile::tempdir().unwrap();
+        let dir = sandbox.path();
+        let service = Downloads::new(dir.join("appdata"), None).unwrap();
+        for name in ["parallel.bin", "fallback.bin", "no-range.bin"] {
+            let job = Job {
+                id: Uuid::new_v4(),
+                url: format!("{base}/{name}"),
+                destination: dir.join(name),
+                status: Status::Downloading,
+                bytes: 0,
+                total: None,
+                validator: None,
+                message: None,
+                speed: 0,
+            };
+            service.lock().jobs.push(job.clone());
+            let token = CancellationToken::new();
+            let done = tokio::time::timeout(
+                Duration::from_secs(25),
+                service.transfer(&job, &token, Preferences::default()),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            assert!(done);
+            assert!(!job.part().exists());
+            let bytes = fs::read(&job.destination).unwrap();
+            assert_eq!(bytes.len(), 18 * 1024 * 1024);
+            assert!(bytes
+                .iter()
+                .enumerate()
+                .all(|(i, b)| *b == ((i ^ (i >> 8) ^ (i >> 17)) & 255) as u8));
+        }
+        fixture.0.kill().unwrap();
+        fixture.0.wait().unwrap();
+        let mut requests = String::new();
+        logs.read_to_string(&mut requests).unwrap();
+        assert!(
+            requests
+                .lines()
+                .any(|line| line.contains("/parallel.bin bytes=")
+                    && line.contains("3 open responses")),
+            "{requests}"
+        );
+        assert!(
+            requests.contains("/fallback.bin bytes=6291456- -> 206"),
+            "{requests}"
+        );
+        assert!(requests.contains("/no-range.bin full -> 200"));
+        assert!(!requests.contains("/no-range.bin bytes="));
+    }
+
     #[test]
     fn batch_conflicts_leave_queue_and_files_unchanged() {
         let sandbox = tempfile::tempdir().unwrap();
         let dir = sandbox.path();
-        let service = Downloads::new(dir.join("appdata")).unwrap();
+        let service = Downloads::new(dir.join("appdata"), None).unwrap();
         let fake_url = Url::parse("https://example.com/file").unwrap();
         let existing = dir.join("existing.bin");
         fs::write(&existing, b"original").unwrap();

@@ -1,6 +1,6 @@
 # Velnaru
 
-Velnaru is a Windows download manager and local music player built with Tauri v2, Rust, Svelte and TypeScript. **M2 adds public GitHub and Internet Archive file pickers** alongside direct HTTP(S) downloads. Torrents and the local music player are not yet available.
+Velnaru is a Windows download manager and local music player built with Tauri v2, Rust, Svelte and TypeScript. **M3 adds parallel HTTP transfers, a download speed cap, and Windows completion notifications** alongside GitHub and Internet Archive file pickers. Torrents and the local music player are not yet available.
 
 ## Run the development shell
 
@@ -12,7 +12,7 @@ npm.cmd run check
 npm.cmd run tauri dev
 ```
 
-Vite binds only to `127.0.0.1:1420` during development. Close the window to stop the app; use Ctrl+C in the terminal if the dev command is still running. The source repo is public. The M2 source build passed Windows acceptance. See [RELEASING.md](RELEASING.md) for CI packaging and publication.
+Vite binds only to `127.0.0.1:1420` during development. Close the window to stop the app; use Ctrl+C in the terminal if the dev command is still running. The source repo is public. The M3 preview is awaiting Windows acceptance. See [RELEASING.md](RELEASING.md) for CI packaging and publication.
 
 See [ROADMAP.md](ROADMAP.md) and [PRIVACY.md](PRIVACY.md). Project code is licensed under [GPL-3.0](LICENSE). See [ASSETS.md](ASSETS.md) for the icon source and credits.
 
@@ -30,3 +30,12 @@ See [ROADMAP.md](ROADMAP.md) and [PRIVACY.md](PRIVACY.md). Project code is licen
 3. Paste a direct file URL and confirm it still opens **Save As** instead of a source picker. The local M1 fixture can be used for regression testing.
 
 The GitHub API is used without sign-in and can rate-limit requests. Use **Load more** where offered. For Internet Archive, selected files are saved flat in the chosen folder; nested paths remain visible for selection, but only the basename is saved. A batch is rejected if filenames collide with each other or an existing destination.
+
+## Verify M3 on Windows
+
+Start `node scripts/m3-fixture.mjs` from the repo root, then open **Downloads > Download settings**. The fixture prints the expected SHA-256 for all four files. Use a disposable folder.
+
+- Keep parallel enabled with a cap of zero. Queue `http://127.0.0.1:18766/parallel.bin`; the fixture should log several overlapping bounded range requests. A completed file must match the printed hash.
+- Queue `/fallback.bin` before restarting the fixture. It deliberately sends a wrong ETag in a later batch. Expect single-stream resume from the verified prefix and the same final hash. `/no-range.bin` should use one stream from the start.
+- Set a cap of `512` KiB/s, save, and queue `/cap.bin`. Expect one stream and about 36 seconds for 18 MiB (or longer). Close and reopen the app to verify saved settings.
+- In the installed app, enable notifications, start a transfer and minimize. Expect one completion toast. Pausing or failing a transfer must not send a toast; turning notifications off suppresses the next success. Windows notification settings and Do Not Disturb can suppress banners. Check the installed build rather than relying on dev-mode toast behavior.
