@@ -10,6 +10,8 @@ import re
 import shutil
 import subprocess
 import tomllib
+import time
+from urllib.request import Request, urlopen
 from zipfile import ZIP_DEFLATED, ZipFile
 
 
@@ -23,8 +25,16 @@ def sha256(path):
 
 
 def fetch(url, path):
-    subprocess.run(['curl.exe', '--fail', '--silent', '--show-error', '--location',
-                    '--retry', '2', '--max-time', '45', '--output', str(path), url], check=True)
+    request = Request(url, headers={'User-Agent': 'Velnaru-release-packager'})
+    for attempt in range(3):
+        try:
+            with urlopen(request, timeout=45) as response, path.open('wb') as handle:
+                shutil.copyfileobj(response, handle)
+            return
+        except OSError:
+            if attempt == 2:
+                raise
+            time.sleep(2 ** attempt)
 
 
 def check(condition, message):

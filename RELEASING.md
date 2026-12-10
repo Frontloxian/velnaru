@@ -4,7 +4,7 @@ Release preview assets are built and published by the **Windows preview** GitHub
 
 ## Build the candidate
 
-Use the accepted source revision. Update `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json` and their two lockfiles as appropriate, verify them, and update `CHANGELOG.md` and `RELEASE_NOTES.md`. Push `main` and an annotated tag for the same exact commit. Dispatch from `main` while it still points at that commit:
+Use the accepted source revision. Update `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json` and their two lockfiles as appropriate, verify them, and update `CHANGELOG.md` and `RELEASE_NOTES.md`. Push `main` and an annotated tag for the same exact commit. Dispatch from `main`. The workflow uses the packaging script from the dispatched `main` commit and builds the app from the existing tag, which must be in the history of `main`.
 
 ```powershell
 gh workflow run windows-preview.yml --ref main -f mode=candidate -f tag=v0.3.0

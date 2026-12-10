@@ -49,7 +49,12 @@ jobs:
           if ($env:PREVIEW_TAG -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Use a version tag such as v0.3.0.' }
           if ($env:PREVIEW_TAG -in 'v0.2.0', 'v0.2.1') { throw 'This workflow is for new previews only.' }
           $tagCommit = git rev-parse --verify "refs/tags/$($env:PREVIEW_TAG)^{commit}"
-          if ($LASTEXITCODE -ne 0 -or $tagCommit -ne $env:GITHUB_SHA) { throw 'For the candidate build, the tag must point at the dispatched main commit.' }
+          if ($LASTEXITCODE -ne 0) { throw 'The requested tag does not exist.' }
+          git merge-base --is-ancestor $tagCommit $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'The tag must point to a commit on main.' }
+          Copy-Item scripts/package-preview.py "$env:RUNNER_TEMP/package-preview.py"
+          git checkout --detach $tagCommit
+          if ($LASTEXITCODE -ne 0) { throw 'Could not check out the tagged source.' }
           $version = $env:PREVIEW_TAG.Substring(1)
           $pkg = Get-Content package.json -Raw | ConvertFrom-Json
           $config = Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
@@ -79,7 +84,7 @@ jobs:
           if ((Get-AuthenticodeSignature -LiteralPath $installer).Status -ne 'NotSigned') { throw 'Expected an unsigned NSIS installer.' }
           git diff --exit-code HEAD --
       - name: Package release assets
-        run: python scripts/package-preview.py
+        run: python "$env:RUNNER_TEMP/package-preview.py"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: velnaru-${{ inputs.tag }}-candidate-${{ github.run_attempt }}

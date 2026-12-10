@@ -25,7 +25,7 @@ foreach ($line in $lines) {
 }
 $tagCommit = $refs["$tagRef^{}"]
 if (!$tagCommit) { $tagCommit = $refs[$tagRef] }
-if (!$tagCommit -or $tagCommit -ne $run.head_sha) { throw 'The remote tag no longer points at the candidate commit.' }
+if (!$tagCommit) { throw 'The remote tag does not exist.' }
 
 $directory = Join-Path $env:RUNNER_TEMP 'velnaru-candidate'
 gh run download $runId --repo $repo --name "velnaru-$tag-candidate-$($run.run_attempt)" --dir $directory
