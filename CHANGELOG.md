@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased — 0.4.0 (M3 preview)
+## Unreleased — 0.5.0 (M4 preview)
+
+- Inspect BitTorrent v1 magnets and local or linked `.torrent` files, then select individual files and a download folder.
+- Pause and resume torrents. Keep the torrent queue and file selections across restarts, with all transfers paused until resumed.
+- See download and upload activity. Seeding after completion is off unless enabled when adding a torrent.
+
+## 0.4.0 — M3 (tagged source)
 
 - Use up to three parallel byte-range requests for eligible downloads, validating each response and falling back to one stream if needed.
 - Add saved download settings: parallel transfers, an optional single-stream speed cap, and Windows completion notifications.

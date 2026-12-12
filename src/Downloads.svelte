@@ -4,6 +4,8 @@
   import SourcePicker from "./SourcePicker.svelte";
   import { formatSize as size } from "./formatSize";
 
+  let { openTorrent }: { openTorrent: (link: string) => void } = $props();
+
   type Status = "queued" | "downloading" | "pausing" | "paused" | "failed" | "complete";
   type Job = {
     id: string; name: string; destination: string; status: Status;
@@ -89,7 +91,7 @@
   }
 </script>
 
-<SourcePicker ready={snapshot !== null} {refresh} />
+<SourcePicker ready={snapshot !== null} {refresh} {openTorrent} />
 
 {#if error || connectionError || snapshot?.storage_error}
   <p class="error" role="alert">{error || connectionError || snapshot?.storage_error}</p>

@@ -486,7 +486,7 @@ impl Downloads {
     }
 }
 
-fn save_json(path: &Path, value: &impl Serialize) -> io::Result<()> {
+pub(crate) fn save_json(path: &Path, value: &impl Serialize) -> io::Result<()> {
     let dir = path.parent().expect("AppData file has a parent directory");
     let mut temp = tempfile::NamedTempFile::new_in(dir)?;
     serde_json::to_writer(temp.as_file_mut(), value)?;
@@ -560,7 +560,7 @@ fn open_part(path: &Path, offset: u64, start: u64) -> io::Result<tokio::fs::File
     Ok(tokio::fs::File::from_std(file))
 }
 
-fn mark_internet_zone(part: &Path) -> io::Result<()> {
+pub(crate) fn mark_internet_zone(part: &Path) -> io::Result<()> {
     #[cfg(windows)]
     {
         let mut stream = part.as_os_str().to_os_string();

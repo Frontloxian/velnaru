@@ -9,7 +9,7 @@
     | { type: "files"; files: FileEntry[]; more: boolean; skipped: number };
   type Mode = "releases" | "tags";
 
-  let { ready, refresh }: { ready: boolean; refresh: () => Promise<void> } = $props();
+  let { ready, refresh, openTorrent }: { ready: boolean; refresh: () => Promise<void>; openTorrent: (link: string) => void } = $props();
   let input = $state("");
   let source = $state("");
   let busy = $state(false);
@@ -59,9 +59,17 @@
 
   function open(event: SubmitEvent) {
     event.preventDefault();
-    if (!ready || !input.trim()) return;
+    const link = input.trim();
+    if (!ready || !link) return;
+    if (/^magnet:/i.test(link)) { openTorrent(link); return; }
+    if (URL.canParse(link)) {
+      const url = new URL(link);
+      if (["http:", "https:"].includes(url.protocol) && /\.torrent$/i.test(url.pathname)) {
+        openTorrent(link);
+        return;
+      }
+    }
     void work(async () => {
-      const link = input.trim();
       kind = null;
       versionIndex = "";
       clearFiles();
@@ -146,7 +154,7 @@
     <input id="download-link" bind:value={input} placeholder="Paste a file, GitHub repo, or Archive item link" maxlength="8192" spellcheck="false" autocomplete="off" disabled={busy} />
     <button type="submit" disabled={!input.trim() || busy || !ready}>Continue</button>
   </div>
-  <p>Direct files open Save As. GitHub repositories and Internet Archive items open a picker.</p>
+  <p>Direct files open Save As. GitHub repositories and Internet Archive items open a picker. Magnet and .torrent links go to Torrents.</p>
 </form>
 
 {#if kind}

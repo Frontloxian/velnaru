@@ -4,6 +4,7 @@ mod direct;
 mod downloads;
 mod parallel;
 mod sources;
+mod torrents;
 
 use tauri::Manager;
 
@@ -18,6 +19,9 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
+            app.manage(torrents::Torrents::new(
+                app.path().app_local_data_dir()?.join("torrents-v1"),
+            ));
             app.manage(downloads::Downloads::new(
                 app.path().app_local_data_dir()?,
                 Some(app.handle().clone()),
@@ -25,6 +29,10 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            torrents::inspect_torrent,
+            torrents::queue_torrent,
+            torrents::torrent_snapshot,
+            torrents::torrent_control,
             downloads::download_snapshot,
             downloads::save_download_preferences,
             downloads::add_download,

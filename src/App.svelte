@@ -1,6 +1,14 @@
 <script lang="ts">
   import Downloads from "./Downloads.svelte";
-  type View = "downloads" | "music";
+  import Torrents from "./Torrents.svelte";
+  type View = "downloads" | "torrents" | "music";
+  let torrentLink = $state("");
+
+  function openTorrent(link: string) {
+    torrentLink = link;
+    view = "torrents";
+  }
+
   type Theme = "dark" | "light";
   const themeKey = "velnaru.theme";
   let view: View = $state("downloads");
@@ -20,6 +28,10 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 17v3h14v-3" /></svg>
         Downloads
       </button>
+      <button type="button" aria-pressed={view === "torrents"} onclick={() => openTorrent("")}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v15m-4-4 4 4 4-4m6 7V6m-4 4 4-4 4 4" /></svg>
+        Torrents
+      </button>
       <button type="button" aria-pressed={view === "music"} onclick={() => (view = "music")}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17V6l10-2v11M9 17a2.5 2.5 0 1 1-2.5-2.5H9m10 .5a2.5 2.5 0 1 1-2.5-2.5H19" /></svg>
         Music
@@ -30,12 +42,14 @@
 
   <main>
     <header>
-      <p class="eyebrow">M3 · Source preview</p>
-      <h1>{view === "downloads" ? "Downloads" : "Music"}</h1>
-      <p>{view === "downloads" ? "Manage your transfers in one place." : "A home for the music you already own."}</p>
+      <p class="eyebrow">M4 · Source preview</p>
+      <h1>{view === "downloads" ? "Downloads" : view === "torrents" ? "Torrents" : "Music"}</h1>
+      <p>{view === "downloads" ? "Manage your transfers in one place." : view === "torrents" ? "Choose what to download from BitTorrent." : "A home for the music you already own."}</p>
     </header>
     {#if view === "downloads"}
-      <Downloads />
+      <Downloads {openTorrent} />
+    {:else if view === "torrents"}
+      <Torrents initialLink={torrentLink} />
     {:else}
       <section class="empty" aria-labelledby="empty-title">
         <img src="/velnaru.svg" width="72" height="72" alt="" />

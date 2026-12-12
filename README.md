@@ -1,6 +1,6 @@
 # Velnaru
 
-Velnaru is a Windows download manager and local music player built with Tauri v2, Rust, Svelte and TypeScript. **M3 adds parallel HTTP transfers, a download speed cap, and Windows completion notifications** alongside GitHub and Internet Archive file pickers. Torrents and the local music player are not yet available.
+Velnaru is a Windows download manager and local music player built with Tauri v2, Rust, Svelte and TypeScript. **M4 adds BitTorrent v1 magnets and `.torrent` files** alongside accelerated HTTP downloads, GitHub and Internet Archive file pickers, and HTTP completion notifications. The local music player is not yet available.
 
 ## Run the development shell
 
@@ -12,7 +12,7 @@ npm.cmd run check
 npm.cmd run tauri dev
 ```
 
-Vite binds only to `127.0.0.1:1420` during development. Close the window to stop the app; use Ctrl+C in the terminal if the dev command is still running. The source repo is public. The M3 preview is awaiting Windows acceptance. See [RELEASING.md](RELEASING.md) for CI packaging and publication.
+Vite binds only to `127.0.0.1:1420` during development. Close the window to stop the app; use Ctrl+C in the terminal if the dev command is still running. The source repo is public. The M4 torrent preview is under development. See [RELEASING.md](RELEASING.md) for CI packaging and publication.
 
 See [ROADMAP.md](ROADMAP.md) and [PRIVACY.md](PRIVACY.md). Project code is licensed under [GPL-3.0](LICENSE). See [ASSETS.md](ASSETS.md) for the icon source and credits.
 
@@ -39,3 +39,11 @@ Start `node scripts/m3-fixture.mjs` from the repo root, then open **Downloads > 
 - Queue `/fallback.bin` before restarting the fixture. It deliberately sends a wrong ETag in a later batch. Expect single-stream resume from the verified prefix and the same final hash. `/no-range.bin` should use one stream from the start.
 - Set a cap of `512` KiB/s, save, and queue `/cap.bin`. Expect one stream and about 36 seconds for 18 MiB (or longer). Close and reopen the app to verify saved settings.
 - In the installed app, enable notifications, start a transfer and minimize. Expect one completion toast. Pausing or failing a transfer must not send a toast; turning notifications off suppresses the next success. Windows notification settings and Do Not Disturb can suppress banners. Check the installed build rather than relying on dev-mode toast behavior.
+
+## Torrents (M4)
+
+Paste a magnet or a link ending in `.torrent` in **Downloads** to route it to **Torrents**, or open a `.torrent` file there. **Show files** previews the metadata before any payload is requested. Choose files, then a destination; Velnaru creates a separate subfolder. Parts of unselected files can be needed when a torrent piece overlaps two files, and the engine may create empty placeholders for unselected entries.
+
+The torrent queue is separate from HTTP downloads. On restart, unfinished torrents are paused and completed entries remain listed. Click **Resume** to recheck local pieces and continue. Uploads can occur during downloads. Seeding after completion is off by default; opt in when adding a torrent, and use **Pause** to stop it. HTTP acceleration, speed caps and completion notifications do not apply to torrents.
+
+`cargo test --locked --manifest-path src-tauri/Cargo.toml` includes a loopback torrent tracker and peer test (no public swarm). It exercises magnet metadata, selected-file byte integrity, queue persistence, and default stop-on-completion. Only use torrents you have permission to download and share.

@@ -17,6 +17,12 @@ Clicking **Continue** on a public GitHub repository or Internet Archive item ask
 
 The speed cap, parallel transfer setting and notification setting are stored in `download-preferences-v1.json` alongside queue data. An eligible transfer may make up to three concurrent range requests to the download server. Completion notifications are local Windows notifications; they display the saved filename, not the source URL or full path. Windows controls whether those notifications appear on the lock screen or in Notification Center.
 
+## Torrents (M4)
+
+- Opening the Torrents workspace alone doesn't start the engine. Inspecting a torrent or resuming a job can start BitTorrent networking. Magnet metadata can contact DHT bootstrap nodes, trackers and peers before file selection. A linked `.torrent` is first fetched over HTTP(S); payload downloads start only after confirmation. Trackers, DHT participants and peers can see your IP address and the torrent identifier. The engine can accept incoming peer connections; Velnaru does not enable UPnP port forwarding or local multicast discovery.
+- Torrent transfers can upload pieces before finishing. Seeding after completion is off by default and can be enabled when adding a torrent. Pause stops sharing for that job. Nothing automatically resumes or seeds on restart.
+- The torrent queue (`queue.json`, including names, paths, selection and seeding choices) and copied `.torrent` metadata (which may include private tracker URLs) are kept unencrypted in `%LOCALAPPDATA%\com.loxianthepeak.velnaru\torrents-v1`. Do not share those files without reviewing them. The engine keeps its DHT routing cache in memory only.
+
 ## Future milestones
 
-Use official service APIs, respect access controls and limits, and disclose new network contacts before release. Music metadata stays local. Before adding torrents, document tracker and peer connections, IP visibility, and uploads during downloads and seeding. Only include redistributable sample content and do not commit personal paths, credentials, or sensitive links.
+Use official service APIs, respect access controls and limits, and disclose new network contacts before release. Music metadata stays local. Only include redistributable sample content and do not commit personal paths, credentials, or sensitive links.
