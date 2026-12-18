@@ -9,7 +9,10 @@
     | { type: "files"; files: FileEntry[]; more: boolean; skipped: number };
   type Mode = "releases" | "tags";
 
-  let { ready, refresh, openTorrent }: { ready: boolean; refresh: () => Promise<void>; openTorrent: (link: string) => void } = $props();
+  let { ready, refresh, openTorrent, savedLink, onQueued, onBusy }: {
+    ready: boolean; refresh: () => Promise<void>; openTorrent?: (link: string) => void;
+    savedLink?: string; onQueued?: () => void; onBusy?: (busy: boolean) => void;
+  } = $props();
   let input = $state("");
   let source = $state("");
   let busy = $state(false);
@@ -46,11 +49,12 @@
   async function work(action: () => Promise<void>) {
     if (busy) return;
     busy = true;
+    onBusy?.(true);
     error = "";
     note = "";
     try { await action(); }
     catch (e) { error = typeof e === "string" ? e : "Could not complete the request. Run Velnaru in the desktop app and try again."; }
-    finally { busy = false; }
+    finally { busy = false; onBusy?.(false); }
   }
 
   function browse(url: string, mode: Mode | "assets", page = 1, release: number | null = null) {
@@ -59,13 +63,13 @@
 
   function open(event: SubmitEvent) {
     event.preventDefault();
-    const link = input.trim();
+    const link = savedLink ?? input.trim();
     if (!ready || !link) return;
-    if (/^magnet:/i.test(link)) { openTorrent(link); return; }
+    if (/^magnet:/i.test(link)) { openTorrent?.(link); return; }
     if (URL.canParse(link)) {
       const url = new URL(link);
       if (["http:", "https:"].includes(url.protocol) && /\.torrent$/i.test(url.pathname)) {
-        openTorrent(link);
+        openTorrent?.(link);
         return;
       }
     }
@@ -143,11 +147,18 @@
         selected = new Set();
         note = `Queued ${count} ${count === 1 ? "file" : "files"}.`;
         await refresh();
+        onQueued?.();
       }
     });
   }
 </script>
 
+{#if savedLink}
+  <form onsubmit={open}>
+    <p class="source">{savedLink}</p>
+    <button type="submit" disabled={busy || !ready}>Show Archive files</button>
+  </form>
+{:else}
 <form onsubmit={open}>
   <label for="download-link">Download link</label>
   <div class="controls">
@@ -156,6 +167,7 @@
   </div>
   <p>Direct files open Save As. GitHub repositories and Internet Archive items open a picker. Magnet and .torrent links go to Torrents.</p>
 </form>
+{/if}
 
 {#if kind}
   <section class="picker" aria-labelledby="source-title" aria-busy={busy}>

@@ -105,7 +105,7 @@ fn endpoint(base: &str, parts: &[&str]) -> Url {
     url
 }
 
-fn slug(s: &str) -> bool {
+pub(crate) fn slug(s: &str) -> bool {
     !matches!(s, "" | "." | "..")
         && s.len() <= 200
         && s.bytes()

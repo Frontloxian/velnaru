@@ -3,6 +3,7 @@
 mod direct;
 mod downloads;
 mod parallel;
+mod sets;
 mod sources;
 mod torrents;
 
@@ -19,6 +20,9 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
+            app.manage(sets::Sets::new(
+                app.path().app_local_data_dir()?.join("saved-sets-v1"),
+            ));
             app.manage(torrents::Torrents::new(
                 app.path().app_local_data_dir()?.join("torrents-v1"),
             ));
@@ -29,6 +33,9 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            sets::saved_sets,
+            sets::edit_saved_set,
+            sets::import_saved_torrent,
             torrents::inspect_torrent,
             torrents::queue_torrent,
             torrents::torrent_snapshot,

@@ -9,7 +9,10 @@
     id: string; name: string; folder: string; state: string; total: number; bytes: number | null;
     uploaded: number; seeding_enabled: boolean; download_speed: number; upload_speed: number; error: string | null;
   };
-  let { initialLink = "" }: { initialLink?: string } = $props();
+  let { initialLink = "", savedFile, reviewing = false, onQueued, onBusy }: {
+    initialLink?: string; savedFile?: string; reviewing?: boolean;
+    onQueued?: () => void; onBusy?: (busy: boolean) => void;
+  } = $props();
   let link = $state("");
   let preview = $state<Preview | null>(null);
   let selected = $state<number[]>([]);
@@ -31,6 +34,7 @@
   }
   onMount(() => {
     link = initialLink;
+    if (reviewing) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
@@ -43,14 +47,15 @@
   async function run(label: string, action: () => Promise<void>) {
     if (busy) return;
     busy = label;
+    onBusy?.(true);
     error = "";
     try { await action(); }
     catch (e) { error = message(e); }
-    finally { busy = ""; }
+    finally { busy = ""; onBusy?.(false); }
   }
   function inspect(input: string | null) {
     return run("Opening torrent…", async () => {
-      const result = await invoke<Preview | null>("inspect_torrent", { link: input });
+      const result = await invoke<Preview | null>("inspect_torrent", { link: input, savedFile });
       if (result) {
         preview = result;
         selected = result.files.map((f) => f.id);
@@ -65,7 +70,8 @@
       if (await invoke<boolean>("queue_torrent", { token, selected, seed })) {
         preview = null;
         link = "";
-        await refresh();
+        if (!reviewing) await refresh();
+        onQueued?.();
       }
     });
   }
@@ -77,6 +83,12 @@
   }
 </script>
 
+{#if reviewing}
+  <section class="panel" aria-label="Open a saved torrent">
+    <button type="button" disabled={!!busy} onclick={() => inspect(savedFile ? null : initialLink)}>Show torrent files</button>
+    <p>Magnet lookups contact trackers and peers, which can see your IP address.</p>
+  </section>
+{:else}
 <section class="panel" aria-label="Open a torrent">
   <form onsubmit={(event) => { event.preventDefault(); if (link.trim()) void inspect(link.trim()); }}>
     <label for="torrent-link">Magnet or .torrent link</label>
@@ -88,6 +100,7 @@
   </form>
   <p>Magnet lookups contact peers and trackers before files can be selected. Peers can see your IP address. Torrenting can upload pieces while downloading.</p>
 </section>
+{/if}
 
 {#if busy}<p role="status">{busy}</p>{/if}
 {#if error || pollError}<p class="error" role="alert">{error || pollError}</p>{/if}
@@ -113,6 +126,7 @@
   </section>
 {/if}
 
+{#if !reviewing}
 <section aria-label="Torrent queue">
   <h2>Torrent queue</h2>
   {#if !rows.length}<p>No torrents in the queue.</p>{/if}
@@ -135,6 +149,7 @@
     </article>
   {/each}
 </section>
+{/if}
 
 <style>
   .panel { border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin: 16px 0; background: var(--card); }

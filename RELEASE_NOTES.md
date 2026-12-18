@@ -1,7 +1,7 @@
-# Velnaru 0.5.0 — BitTorrent preview
+# Velnaru 0.6.0 — Saved download sets
 
-- Use the **Torrents** workspace to open BitTorrent v1 magnets and `.torrent` files from disk or the web. Preview the contents, choose files, and select a download folder.
-- Pause or resume torrents and see how much each job has downloaded and uploaded. Transfers reopen paused; resuming checks existing pieces before fetching missing data.
-- Seeding after completion is off by default and can be enabled when adding a torrent. Peers may still receive pieces while a download is active. BitTorrent peers, trackers, and DHT participants can see your IP address.
+- Save Internet Archive item links, BitTorrent magnets, and `.torrent` links together in named sets. You can also import a local `.torrent` file and keep a copy of its metadata in Velnaru.
+- Review a single source or go through a whole set. Pick the files and destination for each source before it enters the appropriate queue. Opening a set never starts a transfer.
+- Sets survive downloads and restarts. Removing a set does not affect queued jobs or downloaded files. You can queue a completed, non-seeding torrent again into a new subfolder.
 
-This unsigned Windows preview keeps torrents separate from HTTP downloads. HTTP tuning and completion notifications do not apply to torrents. Saved download sets, music playback, and an automatic updater are not included yet.
+This Windows preview keeps sets local. An Internet Archive lookup or torrent preview connects to the source only when you ask to show its files. The local music player is not yet included.

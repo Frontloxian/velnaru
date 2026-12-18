@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased — 0.5.0 (M4 preview)
+## Unreleased — 0.6.0 (Saved sets preview)
+
+- Create persistent named sets for Internet Archive items, magnet and `.torrent` links, and imported torrent metadata.
+- Review one source or walk through a whole set, picking files and destinations before queueing each source. Transfers never start simply by opening a set.
+- Queue completed torrents that stopped seeding again in a new folder without removing the old files.
+
+## 0.5.0 — M4 preview
 
 - Inspect BitTorrent v1 magnets and local or linked `.torrent` files, then select individual files and a download folder.
 - Pause and resume torrents. Keep the torrent queue and file selections across restarts, with all transfers paused until resumed.

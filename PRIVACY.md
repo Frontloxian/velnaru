@@ -23,6 +23,10 @@ The speed cap, parallel transfer setting and notification setting are stored in 
 - Torrent transfers can upload pieces before finishing. Seeding after completion is off by default and can be enabled when adding a torrent. Pause stops sharing for that job. Nothing automatically resumes or seeds on restart.
 - The torrent queue (`queue.json`, including names, paths, selection and seeding choices) and copied `.torrent` metadata (which may include private tracker URLs) are kept unencrypted in `%LOCALAPPDATA%\com.loxianthepeak.velnaru\torrents-v1`. Do not share those files without reviewing them. The engine keeps its DHT routing cache in memory only.
 
+## Saved sets (0.6.0)
+
+Set names, source URLs (including any private query strings or magnet tracker URLs), and copies of imported `.torrent` metadata are stored unencrypted under `%LOCALAPPDATA%\com.loxianthepeak.velnaru\saved-sets-v1`. Opening a set, saving links, and importing files do not send network requests. When you choose to show a source's files, the Archive and torrent networking described above applies. Removing a set or entry does not remove network or destination data already stored in the transfer queues.
+
 ## Future milestones
 
 Use official service APIs, respect access controls and limits, and disclose new network contacts before release. Music metadata stays local. Only include redistributable sample content and do not commit personal paths, credentials, or sensitive links.

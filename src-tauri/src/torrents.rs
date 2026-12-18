@@ -148,6 +148,40 @@ impl Torrents {
             .map_err(|e| format!("Could not save the torrent queue: {e}"))
     }
 
+    // A finished, non-seeding job can be queued again into a fresh folder.
+    // Leave the old row and files intact; only release its paused engine handle.
+    async fn allow_requeue(&self, queue: &mut Queue, hash: &str) -> Result<(), String> {
+        let mut detached = None;
+        for entry in queue.entries.iter().filter(|entry| entry.hash == hash) {
+            if !entry.complete || entry.seed {
+                return Err(
+                    "This torrent is already in the queue (unfinished or configured to seed)."
+                        .into(),
+                );
+            }
+            if let Some(active) = queue.active.get(&entry.id) {
+                if !matches!(
+                    active.handle.stats().state,
+                    librqbit::TorrentStatsState::Paused
+                ) {
+                    return Err("The previous torrent has not stopped yet.".into());
+                }
+                detached = Some((entry.id, active.handle.id()));
+            }
+        }
+        if let Some((id, handle)) = detached {
+            self.session()
+                .await?
+                .delete(handle.into(), false)
+                .await
+                .map_err(|_| "Could not release the completed torrent from the engine.")?;
+            if let Some(active) = queue.active.remove(&id) {
+                active.observer.cancel();
+            }
+        }
+        Ok(())
+    }
+
     async fn start(&self, queue: &mut Queue, entry: &Entry) -> Result<(), String> {
         let session = self.session().await?;
         let handle = if let Some(active) = queue.active.get(&entry.id) {
@@ -348,7 +382,7 @@ fn verify_destination(root: &Path, files: &[File]) -> Result<(), String> {
     Ok(())
 }
 
-fn read_metadata(path: &Path) -> Result<Vec<u8>, String> {
+pub(crate) fn read_metadata(path: &Path) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     fs::File::open(path)
         .and_then(|f| f.take((MAX_METADATA + 1) as u64).read_to_end(&mut bytes))
@@ -359,19 +393,40 @@ fn read_metadata(path: &Path) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+pub(crate) async fn pick_metadata(app: &AppHandle) -> Result<Option<PathBuf>, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .add_filter("Torrent", &["torrent"])
+        .pick_file(move |path| {
+            let _ = tx.send(path);
+        });
+    rx.await
+        .map_err(|_| "Could not open the torrent file picker.")?
+        .map(|path| {
+            path.into_path()
+                .map_err(|_| "Choose a local .torrent file.".into())
+        })
+        .transpose()
+}
+
 #[tauri::command]
 pub async fn inspect_torrent(
     app: AppHandle,
     service: State<'_, Torrents>,
     downloads: State<'_, downloads::Downloads>,
     link: Option<String>,
+    sets: State<'_, crate::sets::Sets>,
+    saved_file: Option<Uuid>,
 ) -> Result<Option<Preview>, String> {
     let mut pending = service
         .0
         .inspection
         .try_lock()
         .map_err(|_| "Another torrent is being opened.")?;
-    let source = if let Some(link) = link {
+    let source = if let Some(id) = saved_file {
+        AddTorrent::from_bytes(sets.metadata(id)?)
+    } else if let Some(link) = link {
         if link.len() > 8192 {
             return Err("The torrent link is too long.".into());
         }
@@ -405,24 +460,10 @@ pub async fn inspect_torrent(
             _ => return Err("Enter a magnet or HTTP(S) .torrent link.".into()),
         }
     } else {
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        app.dialog()
-            .file()
-            .add_filter("Torrent", &["torrent"])
-            .pick_file(move |path| {
-                let _ = tx.send(path);
-            });
-        let Some(path) = rx
-            .await
-            .map_err(|_| "Could not open the torrent file picker.")?
-        else {
+        let Some(path) = pick_metadata(&app).await? else {
             return Ok(None);
         };
-        AddTorrent::from_bytes(read_metadata(
-            &path
-                .into_path()
-                .map_err(|_| "Choose a local .torrent file.")?,
-        )?)
+        AddTorrent::from_bytes(read_metadata(&path)?)
     };
     let info = inspect(service.session().await?, source).await?;
     if info.torrent_bytes.len() > MAX_METADATA {
@@ -490,9 +531,7 @@ pub async fn queue_torrent(
         return Ok(false);
     };
     let mut queue = service.open_queue().await?;
-    if queue.entries.iter().any(|e| e.hash == ready.hash) {
-        return Err("This torrent is already in the queue.".into());
-    }
+    service.allow_requeue(&mut queue, &ready.hash).await?;
     let id = Uuid::new_v4();
     let parent = parent
         .into_path()
@@ -813,6 +852,16 @@ mod tests {
                 .entries[0]
                 .complete
         );
+        let mut queue = reopened.open_queue().await.unwrap();
+        reopened
+            .allow_requeue(&mut queue, &entry.hash)
+            .await
+            .unwrap();
+        assert!(!queue.active.contains_key(&entry.id));
+        assert!(queue.entries[0].complete);
+        assert_eq!(fs::read(target.join("b.bin")).unwrap(), vec![b'B'; 16384]);
+        assert_eq!(client.with_torrents(|t| t.count()), 0);
+        drop(queue);
         client.stop().await;
         seeder.stop().await;
         serve.abort();

@@ -1,6 +1,6 @@
 # Velnaru
 
-Velnaru is a Windows download manager and local music player built with Tauri v2, Rust, Svelte and TypeScript. **M4 adds BitTorrent v1 magnets and `.torrent` files** alongside accelerated HTTP downloads, GitHub and Internet Archive file pickers, and HTTP completion notifications. The local music player is not yet available.
+Velnaru is a Windows download manager and local music player built with Tauri v2, Rust, Svelte and TypeScript. **0.6.0 adds saved download sets** for BitTorrent and Internet Archive sources alongside the existing download and torrent workspaces. The local music player is not yet available.
 
 ## Run the development shell
 
@@ -12,7 +12,7 @@ npm.cmd run check
 npm.cmd run tauri dev
 ```
 
-Vite binds only to `127.0.0.1:1420` during development. Close the window to stop the app; use Ctrl+C in the terminal if the dev command is still running. The source repo is public. The M4 torrent preview is under development. See [RELEASING.md](RELEASING.md) for CI packaging and publication.
+Vite binds only to `127.0.0.1:1420` during development. Close the window to stop the app; use Ctrl+C in the terminal if the dev command is still running. The source repo is public.  See [RELEASING.md](RELEASING.md) for CI packaging and publication.
 
 See [ROADMAP.md](ROADMAP.md) and [PRIVACY.md](PRIVACY.md). Project code is licensed under [GPL-3.0](LICENSE). See [ASSETS.md](ASSETS.md) for the icon source and credits.
 
@@ -47,3 +47,9 @@ Paste a magnet or a link ending in `.torrent` in **Downloads** to route it to **
 The torrent queue is separate from HTTP downloads. On restart, unfinished torrents are paused and completed entries remain listed. Click **Resume** to recheck local pieces and continue. Uploads can occur during downloads. Seeding after completion is off by default; opt in when adding a torrent, and use **Pause** to stop it. HTTP acceleration, speed caps and completion notifications do not apply to torrents.
 
 `cargo test --locked --manifest-path src-tauri/Cargo.toml` includes a loopback torrent tracker and peer test (no public swarm). It exercises magnet metadata, selected-file byte integrity, queue persistence, and default stop-on-completion. Only use torrents you have permission to download and share.
+
+## Saved sets (0.6.0)
+
+Open **Saved sets** and create a named set. Paste Internet Archive item links, BitTorrent v1 magnets, or HTTP(S) links ending in `.torrent`. **Import .torrent** keeps a local copy of the metadata so the original file is no longer required. Opening a set does not contact the sources.
+
+Choose **Review to download** for one entry or **Review all to download** to step through the set. Confirm files and a destination for each source, or skip it. The original set stays intact after transfers, and removing it does not change either queue or delete downloaded files. Archive downloads still will not overwrite existing files. A completed torrent that was not configured to seed can be queued again into a new subfolder; unfinished and seeding-enabled torrents still have one queue entry per source.
