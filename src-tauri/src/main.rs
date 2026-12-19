@@ -2,6 +2,7 @@
 
 mod direct;
 mod downloads;
+mod music;
 mod parallel;
 mod sets;
 mod sources;
@@ -20,6 +21,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
+            app.manage(music::MusicLibrary::new(app.path().app_local_data_dir()?));
             app.manage(sets::Sets::new(
                 app.path().app_local_data_dir()?.join("saved-sets-v1"),
             ));
@@ -33,6 +35,9 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            music::music_library,
+            music::import_music_folder,
+            music::update_music_folder,
             sets::saved_sets,
             sets::edit_saved_set,
             sets::import_saved_torrent,

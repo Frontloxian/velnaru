@@ -1,6 +1,6 @@
 # Velnaru
 
-Velnaru is a Windows download manager and local music player built with Tauri v2, Rust, Svelte and TypeScript. **0.6.0 adds saved download sets** for BitTorrent and Internet Archive sources alongside the existing download and torrent workspaces. The local music player is not yet available.
+Velnaru is a Windows download manager and local music player built with Tauri v2, Rust, Svelte and TypeScript. **0.7.0 adds a local music library** alongside Downloads, Torrents and Saved Sets. Music playback and playlists are not yet available.
 
 ## Run the development shell
 
@@ -53,3 +53,9 @@ The torrent queue is separate from HTTP downloads. On restart, unfinished torren
 Open **Saved sets** and create a named set. Paste Internet Archive item links, BitTorrent v1 magnets, or HTTP(S) links ending in `.torrent`. **Import .torrent** keeps a local copy of the metadata so the original file is no longer required. Opening a set does not contact the sources.
 
 Choose **Review to download** for one entry or **Review all to download** to step through the set. Confirm files and a destination for each source, or skip it. The original set stays intact after transfers, and removing it does not change either queue or delete downloaded files. Archive downloads still will not overwrite existing files. A completed torrent that was not configured to seed can be queued again into a new subfolder; unfinished and seeding-enabled torrents still have one queue entry per source.
+
+## Music library (0.7.0)
+
+In **Music**, choose **Import folder** to index an existing folder and its subfolders. Use the artist and album filters or search by title, artist, album or filename. Missing titles fall back to the filename. The index persists across launches, and **Rescan** updates it when files change. **Remove folder** removes only index entries; audio remains where it is.
+
+The index supports MP3, FLAC, WAV, Ogg Vorbis, Opus, M4A, AAC and AIFF with readable metadata or audio headers. These are indexing formats, not a playback compatibility claim. Links, junctions and other reparse points are skipped during scanning. Unreadable entries are counted; search and browsing use the saved index, not a live scan. The preview supports 100 folders and 50,000 tracks. Tags and cover art are not fetched online.

@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased — 0.6.0 (Saved sets preview)
+## Unreleased — 0.7.0 (Music library preview)
+
+- Import local music folders recursively and index tracks, tag metadata and durations without editing the files.
+- Browse by artist or album and search tracks by title, artist, album or filename.
+- Keep the index across restarts, rescan folders, and remove folders from the index without deleting audio.
+
+## 0.6.0 — Saved sets preview
 
 - Create persistent named sets for Internet Archive items, magnet and `.torrent` links, and imported torrent metadata.
 - Review one source or walk through a whole set, picking files and destinations before queueing each source. Transfers never start simply by opening a set.

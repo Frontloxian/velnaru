@@ -1,6 +1,6 @@
 # Privacy
 
-Velnaru has no account, telemetry, crash reporting, or update service. The music view does not access any files. The selected theme is stored locally in WebView2.
+Velnaru has no account, telemetry, crash reporting, or update service. The selected theme is stored locally in WebView2.
 
 ## Downloads
 
@@ -26,6 +26,10 @@ The speed cap, parallel transfer setting and notification setting are stored in 
 ## Saved sets (0.6.0)
 
 Set names, source URLs (including any private query strings or magnet tracker URLs), and copies of imported `.torrent` metadata are stored unencrypted under `%LOCALAPPDATA%\com.loxianthepeak.velnaru\saved-sets-v1`. Opening a set, saving links, and importing files do not send network requests. When you choose to show a source's files, the Archive and torrent networking described above applies. Removing a set or entry does not remove network or destination data already stored in the transfer queues.
+
+## Music library (0.7.0)
+
+Velnaru reads audio and embedded tags only under folders you explicitly import or rescan. It does not retrieve cover art or tags online. The local, unencrypted `music-library-v1.json` index under `%LOCALAPPDATA%\com.loxianthepeak.velnaru` contains folder paths, track paths, titles, artists, albums, track numbers and durations when available. Removing a folder updates the index only, not the original audio files.
 
 ## Future milestones
 

@@ -2,6 +2,7 @@
   import Downloads from "./Downloads.svelte";
   import Torrents from "./Torrents.svelte";
   import SavedSets from "./SavedSets.svelte";
+  import Music from "./Music.svelte";
   type View = "downloads" | "torrents" | "sets" | "music";
   const headings: Record<View, [string, string]> = {
     downloads: ["Downloads", "Manage your transfers in one place."],
@@ -53,7 +54,7 @@
 
   <main>
     <header>
-      <p class="eyebrow">0.6.0 Preview</p>
+      <p class="eyebrow">0.7.0 Preview</p>
       <h1>{headings[view][0]}</h1>
       <p>{headings[view][1]}</p>
     </header>
@@ -64,11 +65,7 @@
     {:else if view === "sets"}
       <SavedSets />
     {:else}
-      <section class="empty" aria-labelledby="empty-title">
-        <img src="/velnaru.svg" width="72" height="72" alt="" />
-        <h2 id="empty-title">Your library starts here</h2>
-        <p>Folder import and playback arrive in later milestones.</p>
-      </section>
+      <Music />
     {/if}
   </main>
 </div>
